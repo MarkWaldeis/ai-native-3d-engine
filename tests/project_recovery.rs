@@ -452,24 +452,13 @@ fn two_real_project_blenders_are_isolated_and_foreign_commands_are_refused() {
         TcpStream::connect(("127.0.0.1", ca["blender_port"].as_u64().unwrap() as u16)).unwrap();
     raw.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     writeln!(raw,"{}",json!({"command":"exec","project_id":"foreign","code":"bpy.context.scene['project_marker']='wrong'"})).unwrap();
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Rejection {
-        ok: bool,
-        error: String,
-    }
-    // Bound the response before parsing, even if the local bridge never sends a newline.
-    const MAX_REPLY: usize = 16 * 1024;
-    let mut line = String::new();
-    let size = BufReader::new(raw.take((MAX_REPLY + 1) as u64))
-        .read_line(&mut line)
+    // Check the entire wire reply, including any extra byte after the denial.
+    let expected = b"{\"ok\": false, \"error\": \"Blender project identity mismatch; command refused\"}\n";
+    let mut reply = Vec::new();
+    raw.take(expected.len() as u64 + 1)
+        .read_to_end(&mut reply)
         .unwrap();
-    assert!(size <= MAX_REPLY && line.ends_with('\n'), "Invalid bridge frame");
-    let Ok(rejected) = serde_json::from_str::<Rejection>(&line) else {
-        panic!("Expected a bridge rejection");
-    };
-    assert!(!rejected.ok);
-    assert!(rejected.error.contains("project identity mismatch"));
+    assert!(reply.as_slice() == expected, "Expected only the fixed project denial");
     let mut foreign = Engine::from_project(&c.0).unwrap();
     let start = foreign.handle("blender_start", &json!({}));
     let exec = foreign.handle(

@@ -21,7 +21,6 @@ import queue
 import socketserver
 import threading
 import time
-import traceback
 import uuid
 
 import bpy
@@ -402,8 +401,9 @@ def _drain():
             break
         try:
             response.put({"ok": True, "result": _dispatch(request)})
-        except Exception:
-            response.put({"ok": False, "error": traceback.format_exc()})
+        except Exception as error:
+            # Tracebacks expose local paths and source lines, even to a rejected project.
+            response.put({"ok": False, "error": str(error) or type(error).__name__})
     return 0.02 if _server is not None else None
 
 
