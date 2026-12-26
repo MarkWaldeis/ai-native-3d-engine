@@ -2,7 +2,7 @@ use ai_engine::Engine;
 use engine_mcp::ToolHandler;
 use serde_json::{json, Value};
 use std::{
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -65,10 +65,11 @@ impl Drop for Project {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+#[track_caller]
 fn call(engine: &mut Engine, name: &str, args: Value) -> Value {
-    let response = engine
-        .handle(name, &args)
-        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    let Ok(response) = engine.handle(name, &args) else {
+        panic!("Tool call failed: {name}");
+    };
     serde_json::from_str(response["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 fn port() -> u16 {
@@ -370,8 +371,7 @@ fn project_config_is_stable_validated_and_overridden_without_global_test_env() {
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let mut request = String::new();
-        use std::io::BufRead;
-        std::io::BufReader::new(&mut stream)
+        BufReader::new(&mut stream)
             .read_line(&mut request)
             .unwrap();
         let project = serde_json::from_str::<Value>(&request).unwrap()["project_id"].clone();
@@ -452,16 +452,24 @@ fn two_real_project_blenders_are_isolated_and_foreign_commands_are_refused() {
         TcpStream::connect(("127.0.0.1", ca["blender_port"].as_u64().unwrap() as u16)).unwrap();
     raw.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     writeln!(raw,"{}",json!({"command":"exec","project_id":"foreign","code":"bpy.context.scene['project_marker']='wrong'"})).unwrap();
-    let mut rejected = String::new();
-    use std::io::BufRead;
-    std::io::BufReader::new(raw)
-        .read_line(&mut rejected)
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Rejection {
+        ok: bool,
+        error: String,
+    }
+    // Bound the response before parsing, even if the local bridge never sends a newline.
+    const MAX_REPLY: usize = 16 * 1024;
+    let mut line = String::new();
+    let size = BufReader::new(raw.take((MAX_REPLY + 1) as u64))
+        .read_line(&mut line)
         .unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&rejected).unwrap()["ok"],
-        false
-    );
-    assert!(rejected.contains("project identity mismatch"));
+    assert!(size <= MAX_REPLY && line.ends_with('\n'), "Invalid bridge frame");
+    let Ok(rejected) = serde_json::from_str::<Rejection>(&line) else {
+        panic!("Expected a bridge rejection");
+    };
+    assert!(!rejected.ok);
+    assert!(rejected.error.contains("project identity mismatch"));
     let mut foreign = Engine::from_project(&c.0).unwrap();
     let start = foreign.handle("blender_start", &json!({}));
     let exec = foreign.handle(

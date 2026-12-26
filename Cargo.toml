@@ -37,3 +37,6 @@ getrandom = "0.2"
 engine-runtime = { path = "crates/engine-runtime" }
 engine-net = { path = "crates/engine-net" }
 engine-terrain = { path = "crates/engine-terrain" }
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }

@@ -48,10 +48,11 @@ impl Drop for Project {
         let _ = std::fs::remove_dir_all(&self.base);
     }
 }
+#[track_caller]
 fn call(engine: &mut Engine, tool: &str, args: Value) -> Value {
-    let result = engine
-        .handle(tool, &args)
-        .unwrap_or_else(|e| panic!("{tool}: {e}"));
+    let Ok(result) = engine.handle(tool, &args) else {
+        panic!("Tool call failed: {tool}");
+    };
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
@@ -111,11 +112,11 @@ fn project_paths_allow_local_files_but_reject_traversal_and_scene_reference_esca
         let error = match result {
             Err(e) => e,
             Ok(value) => {
-                assert_eq!(value["isError"], true, "{tool}: {value}");
+                assert!(value["isError"] == true, "{tool}: expected an error result");
                 value.to_string()
             }
         };
-        assert!(error.contains("escapes project"), "{tool}: {error}");
+        assert!(error.contains("escapes project"), "{tool}: expected path rejection");
         assert_eq!(engine.world.scene_json(), before);
         assert_eq!(engine.world.revision, revision);
     }

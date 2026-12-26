@@ -58,11 +58,12 @@ impl Drop for Project {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+#[track_caller]
 fn call(engine: &mut Engine, name: &str, args: Value) -> Value {
-    let reply = engine
-        .handle(name, &args)
-        .unwrap_or_else(|e| panic!("{name}: {e}"));
-    assert_ne!(reply["isError"], true, "{reply}");
+    let Ok(reply) = engine.handle(name, &args) else {
+        panic!("Tool call failed: {name}");
+    };
+    assert!(reply["isError"] != true, "{name}: unexpected tool error");
     serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 fn nodes() -> Value {

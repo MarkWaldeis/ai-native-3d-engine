@@ -29,10 +29,11 @@ impl Drop for Project {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+#[track_caller]
 fn call(engine: &mut Engine, tool: &str, args: Value) -> Value {
-    let result = engine
-        .handle(tool, &args)
-        .unwrap_or_else(|e| panic!("{tool}: {e}"));
+    let Ok(result) = engine.handle(tool, &args) else {
+        panic!("Tool call failed: {tool}");
+    };
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 fn spawn(engine: &mut Engine) -> u64 {

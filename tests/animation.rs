@@ -14,10 +14,11 @@ fn scene() -> Scene {
     )
     .unwrap()
 }
+#[track_caller]
 fn call(engine: &mut Engine, name: &str, args: Value) -> Value {
-    let result = engine
-        .handle(name, &args)
-        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    let Ok(result) = engine.handle(name, &args) else {
+        panic!("Tool call failed: {name}");
+    };
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 

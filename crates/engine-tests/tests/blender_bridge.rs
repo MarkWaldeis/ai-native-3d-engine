@@ -2,10 +2,11 @@ use ai_engine::Engine;
 use engine_mcp::ToolHandler;
 use serde_json::{json, Value};
 
+#[track_caller]
 fn call(engine: &mut Engine, name: &str, args: Value) -> Value {
-    let result = engine
-        .handle(name, &args)
-        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    let Ok(result) = engine.handle(name, &args) else {
+        panic!("Tool call failed: {name}");
+    };
     serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
@@ -175,8 +176,8 @@ fn real_blender_sync_preserves_ids_props_locks_and_journal() {
             assert!(bytes.len() > 500);
         }
         Err(error) => {
-            assert!(error.starts_with("renderer init:"), "{error}");
-            eprintln!("SKIP: Blender E2E screenshot: {error}");
+            assert!(error.starts_with("renderer init:"), "Unexpected screenshot failure");
+            eprintln!("SKIP: Blender E2E screenshot: renderer unavailable");
         }
     }
     call(

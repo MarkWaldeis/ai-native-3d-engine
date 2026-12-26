@@ -17,10 +17,11 @@ fn scene() -> Scene {
     {"id":2,"name":"wall","kind":"box","size":[0.4,2,6],"transform":{"position":[0,1,0]},"collider":{"shape":"box"}}
 ]})).unwrap()
 }
+#[track_caller]
 fn call(e: &mut Engine, name: &str, args: Value) -> Value {
-    let r = e
-        .handle(name, &args)
-        .unwrap_or_else(|e| panic!("{name}: {e}"));
+    let Ok(r) = e.handle(name, &args) else {
+        panic!("Tool call failed: {name}");
+    };
     serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()
 }
 
